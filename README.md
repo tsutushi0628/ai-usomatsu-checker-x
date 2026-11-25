@@ -6,12 +6,7 @@ X のタイムラインに出てくる投稿の本文を Jev に送り、作り�
 
 1. Chrome で `chrome://extensions` を開き、右上の「デベロッパー モード」をオンにします。
 2. 「パッケージ化されていない拡張機能を読み込む」を押し、このフォルダの `extension` を選びます。
-3. ツールバーの拡張のアイコンを押すと設定画面が開きます。Jev の API キーを貼ります。キーは次のコマンドでクリップボードに入ります。
-
-   ```
-   pbcopy < ~/projects/firebase-kit/.claude/hooks/state/jev-key.cache
-   ```
-
+3. ツールバーの拡張のアイコンを押すと設定画面が開きます。個人のアカウントで [TypeSafe の管理画面](https://console.typesafe.ai/settings/keys) に入り、Jev の API キーをコピーして貼ります。
 4. X を開き直すと、判定が始まります。
 
 ## 設定
