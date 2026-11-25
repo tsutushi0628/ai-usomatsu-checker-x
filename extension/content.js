@@ -1,4 +1,4 @@
-// X の画面で、投稿の本文を拾って判定に回し、作り話っぽい投稿を隠す・投稿者をミュートする。動画つきの投稿も隠せる
+// X の画面で、投稿の本文を拾って判定に回し、作り話っぽい投稿を隠す・投稿者をミュートする。動画つきの投稿と、バッジのないアカウントの投稿も隠せる
 (() => {
   // settings.js と同じ既定値（content script は import できないので写す）
   const DEFAULTS = {
@@ -9,6 +9,7 @@
     autoMute: false,
     muteThreshold: 0.85,
     hideVideo: false,
+    hideUnverified: false,
     showScore: false,
   };
   let S = { ...DEFAULTS };
@@ -41,6 +42,12 @@
   // 動画と GIF は、どちらも X では video 要素で出る
   function hasVideo(article) {
     return !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]');
+  }
+
+  // 投稿者の名前の横に認証バッジ（青・金・灰）があるか。引用された投稿の名前は見ない
+  function isUnverified(article) {
+    const name = article.querySelector('[data-testid="User-Name"]');
+    return !!name && !name.querySelector('[data-testid="icon-verified"]');
   }
 
   function reset(article) {
@@ -108,7 +115,7 @@
     e.preventDefault();
   }
 
-  // reason: usomatsu＝作り話っぽい / video＝動画つき
+  // reason: usomatsu＝作り話っぽい / video＝動画つき / unverified＝バッジなし
   function hide(article, post, reason, p) {
     if (article.dataset.usofHiddenBy) return; // もう隠してある
     article.dataset.usofHiddenBy = reason;
@@ -121,10 +128,11 @@
     box.className = 'usof-placeholder';
     box.addEventListener('click', stop);
     const msg = document.createElement('span');
-    msg.textContent =
-      reason === 'video'
-        ? `動画つきの投稿を隠しました（@${post.handle}）`
-        : `作り話っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`;
+    msg.textContent = {
+      usomatsu: `作り話っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`,
+      video: `動画つきの投稿を隠しました（@${post.handle}）`,
+      unverified: `バッジのないアカウントの投稿を隠しました（@${post.handle}）`,
+    }[reason];
     const show = document.createElement('button');
     show.textContent = '表示する';
     show.addEventListener('click', (e) => {
@@ -162,7 +170,9 @@
       article.dataset.usofId = post.id;
       if (!revealed.has(post.id) && post.text) judge(article, post);
     }
-    if (S.hideVideo && !revealed.has(post.id) && hasVideo(article)) hide(article, post, 'video');
+    if (revealed.has(post.id)) return;
+    if (S.hideVideo && hasVideo(article)) hide(article, post, 'video');
+    if (S.hideUnverified && isUnverified(article)) hide(article, post, 'unverified');
   }
 
   async function judge(article, post) {

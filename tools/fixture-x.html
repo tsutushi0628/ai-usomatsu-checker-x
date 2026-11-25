@@ -8,7 +8,8 @@
   // X の投稿の DOM の形だけをまねる。中身は tools/samples.json から入る
   window.__muted = [];
   // video: 'now'＝最初から動画つき / 'later'＝2秒後に動画が読み込まれる
-  function addPost(handle, id, text, video) {
+  // verified: true＝名前の横に認証バッジ / quote: 引用された投稿 { handle, verified }
+  function addPost(handle, id, text, video, verified, quote) {
     const cell = document.createElement('div');
     cell.setAttribute('data-testid', 'cellInnerDiv');
     cell.innerHTML = `
@@ -20,6 +21,11 @@
       </article>`;
     cell.querySelector('[data-testid="tweetText"]').textContent = text;
     if (!text) cell.querySelector('[data-testid="tweetText"]').remove();
+    const badge = '<svg data-testid="icon-verified"></svg>';
+    if (verified) cell.querySelector('[data-testid="User-Name"] a').insertAdjacentHTML('beforeend', badge);
+    if (quote) {
+      cell.querySelector('article').insertAdjacentHTML('beforeend', `<div role="link"><div data-testid="User-Name"><span>${quote.handle}</span>${quote.verified ? badge : ''}</div><div>引用された投稿</div></div>`);
+    }
     const addVideo = () => {
       const player = document.createElement('div');
       player.setAttribute('data-testid', 'videoPlayer');

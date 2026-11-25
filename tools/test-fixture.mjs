@@ -32,7 +32,8 @@ const ctx = await chromium.launchPersistentContext(path.join(root, '.tmp', 'fixt
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent('serviceworker');
 
-async function run(settings, settle = 3000) {
+// extra: 見本に足す投稿 { handle, id, text, verified, quote }
+async function run(settings, settle = 3000, extra = []) {
   await sw.evaluate(
     async ([key, s]) => {
       await chrome.storage.local.clear();
@@ -44,13 +45,14 @@ async function run(settings, settle = 3000) {
   await page.route('https://x.com/**', (r) => r.fulfill({ contentType: 'text/html', body: fixture }));
   await page.goto('https://x.com/home');
   await page.evaluate(
-    ([list, vids]) => {
+    ([list, vids, more]) => {
       list.forEach((s, i) => addPost(`${s.label}${i}`, String(1000 + i), s.text));
       vids.forEach((v, i) => addPost(v.handle, String(2000 + i), v.text, v.video));
+      more.forEach((m) => addPost(m.handle, m.id, m.text, null, m.verified, m.quote));
     },
-    [samples, videos],
+    [samples, videos, extra],
   );
-  await page.waitForFunction((n) => document.querySelectorAll('article[data-usof-score]').length === n, textPosts, { timeout: 30000 });
+  await page.waitForFunction((n) => document.querySelectorAll('article[data-usof-score]').length === n, textPosts + extra.length, { timeout: 30000 });
   await page.waitForTimeout(settle); // 後から読み込まれる動画と、自動ミュートを待つ
   return page;
 }
@@ -121,7 +123,35 @@ await page.waitForTimeout(500);
 check(await byId(page, '2000').evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('video').offsetParent !== null), '動画つきの投稿も「表示する」で出て、また隠れない');
 await page.close();
 
-// 5. 跡を残さず消す
+// 5. バッジのないアカウントの投稿を隠す
+const badgePosts = [
+  { handle: 'badge-normal', id: '3000', text: '明日の天気は晴れの予報です', verified: true },
+  { handle: 'badge-uso', id: '3001', text: samples.find((s) => s.label === 'uso').text, verified: true },
+  { handle: 'nobadge-quotes-badge', id: '3002', text: 'これは同意', verified: false, quote: { handle: 'someone', verified: true } },
+  { handle: 'badge-quotes-nobadge', id: '3003', text: 'これは同意', verified: true, quote: { handle: 'someone', verified: false } },
+];
+const badgeRows = async (page) => (await snapshot(page)).filter((r) => r.handle.includes('badge'));
+page = await run({}, 3000, badgePosts);
+rows = await snapshot(page);
+check(rows.filter((r) => r.by === 'unverified').length === 0, 'バッジの設定がオフなら、バッジで隠れる投稿はない');
+await page.close();
+page = await run({ hideUnverified: true }, 3000, badgePosts);
+rows = await snapshot(page);
+for (const r of await badgeRows(page)) console.log(`   ${r.handle}\t${r.by ?? '出した'}`);
+const get = (h) => rows.find((r) => r.handle === h);
+check(only(rows, 'normal').every((r) => r.hidden && r.by === 'unverified' && r.band?.startsWith('バッジのないアカウントの投稿を隠しました')), 'バッジのないふつうの投稿は、バッジを理由に隠れる');
+check(!get('badge-normal').hidden, 'バッジのあるふつうの投稿は出る');
+check(get('badge-uso').hidden && get('badge-uso').by === 'usomatsu', 'バッジがあっても、作り話っぽい投稿は隠れる');
+check(get('nobadge-quotes-badge').hidden && get('nobadge-quotes-badge').by === 'unverified', 'バッジのない人がバッジのある投稿を引用したら隠れる');
+check(!get('badge-quotes-nobadge').hidden, 'バッジのある人がバッジのない投稿を引用したら出る');
+const nb = only(rows, 'normal')[0];
+await byId(page, nb.id).locator('.usof-placeholder button', { hasText: '表示する' }).click();
+await page.evaluate(() => document.body.append(document.createElement('div'))); // 画面の変化で見直しを走らせる
+await page.waitForTimeout(800);
+check(await byId(page, nb.id).evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('[data-testid="tweetText"]').offsetParent !== null), 'バッジで隠れた投稿も「表示する」で出て、また隠れない');
+await page.close();
+
+// 6. 跡を残さず消す
 page = await run({ hideMode: 'remove', hideVideo: true });
 rows = await snapshot(page);
 check(rows.filter((r) => r.removed).length === usoCount + videos.length && only(rows, 'normal').every((r) => !r.hidden), '跡を残さず消すで、作り話っぽい例と動画つきの投稿だけ消える');
