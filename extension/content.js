@@ -1,12 +1,14 @@
-// X の画面で、投稿の本文を拾って判定に回し、作り話っぽい投稿を隠す・投稿者をミュートする
+// X の画面で、投稿の本文を拾って判定に回し、作り話っぽい投稿を隠す・投稿者をミュートする。動画つきの投稿も隠せる
 (() => {
   // settings.js と同じ既定値（content script は import できないので写す）
   const DEFAULTS = {
     enabled: true,
     hideThreshold: 0.6,
     hideMode: 'placeholder',
+    muteButton: true,
     autoMute: false,
     muteThreshold: 0.85,
+    hideVideo: false,
     showScore: false,
   };
   let S = { ...DEFAULTS };
@@ -23,7 +25,6 @@
       .map((el) => el.innerText.trim())
       .filter(Boolean)
       .join('\n');
-    if (!text) return null;
     return { handle: m[1], id: m[2], text };
   }
 
@@ -37,8 +38,14 @@
     });
   }
 
+  // 動画と GIF は、どちらも X では video 要素で出る
+  function hasVideo(article) {
+    return !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]');
+  }
+
   function reset(article) {
     article.classList.remove('usof-hidden', 'usof-removed');
+    delete article.dataset.usofHiddenBy;
     article.querySelectorAll(':scope > .usof-placeholder, :scope > .usof-score').forEach((el) => el.remove());
   }
 
@@ -58,8 +65,16 @@
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
   }
 
+  // ミュートは1人ずつ順に打つ。並べて「…」を押すと、別の人のメニューを開いたり閉じたりするため
+  let muteChain = Promise.resolve();
+  function muteUser(article, handle) {
+    const result = muteChain.then(() => muteUserNow(article, handle));
+    muteChain = result.catch(() => {});
+    return result;
+  }
+
   // 「…」メニューから「@xxx さんをミュート」を押す。押せたら true
-  async function muteUser(article, handle) {
+  async function muteUserNow(article, handle) {
     if (muted.has(handle.toLowerCase())) return true;
     const caret = article.querySelector('[data-testid="caret"]');
     if (!caret) return false;
@@ -82,6 +97,7 @@
       item.click();
       ok = true;
     }
+    await waitFor(() => !document.querySelector('[role="menu"]'), 2000);
     if (ok) muted.add(handle.toLowerCase());
     if (wasHidden) article.classList.add(...keep);
     return ok;
@@ -92,7 +108,11 @@
     e.preventDefault();
   }
 
-  function hide(article, post, p) {
+  // reason: usomatsu＝作り話っぽい / video＝動画つき
+  function hide(article, post, reason, p) {
+    if (article.dataset.usofHiddenBy) return; // もう隠してある
+    article.dataset.usofHiddenBy = reason;
+    article.querySelectorAll('video').forEach((v) => v.pause());
     if (S.hideMode === 'remove') {
       article.classList.add('usof-removed');
       return;
@@ -101,7 +121,10 @@
     box.className = 'usof-placeholder';
     box.addEventListener('click', stop);
     const msg = document.createElement('span');
-    msg.textContent = `作り話っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`;
+    msg.textContent =
+      reason === 'video'
+        ? `動画つきの投稿を隠しました（@${post.handle}）`
+        : `作り話っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`;
     const show = document.createElement('button');
     show.textContent = '表示する';
     show.addEventListener('click', (e) => {
@@ -109,6 +132,13 @@
       revealed.add(post.id);
       reset(article);
     });
+    box.append(msg, show);
+    if (S.muteButton) box.append(muteButton(article, post));
+    article.append(box);
+    article.classList.add('usof-hidden');
+  }
+
+  function muteButton(article, post) {
     const mute = document.createElement('button');
     mute.textContent = muted.has(post.handle.toLowerCase()) ? 'ミュート済み' : `@${post.handle} をミュート`;
     mute.disabled = muted.has(post.handle.toLowerCase());
@@ -120,19 +150,22 @@
       mute.textContent = ok ? 'ミュートしました' : 'ミュートできませんでした';
       mute.disabled = ok;
     });
-    box.append(msg, show, mute);
-    article.append(box);
-    article.classList.add('usof-hidden');
+    return mute;
   }
 
-  async function handle(article) {
+  // スクロールのたびに全投稿に呼ばれる。動画は後から読み込まれるので、毎回見る
+  function handle(article) {
     const post = readPost(article);
     if (!post) return;
-    if (article.dataset.usofId === post.id) return;
-    reset(article);
-    article.dataset.usofId = post.id;
-    if (revealed.has(post.id)) return;
+    if (article.dataset.usofId !== post.id) {
+      reset(article);
+      article.dataset.usofId = post.id;
+      if (!revealed.has(post.id) && post.text) judge(article, post);
+    }
+    if (S.hideVideo && !revealed.has(post.id) && hasVideo(article)) hide(article, post, 'video');
+  }
 
+  async function judge(article, post) {
     const res = await send({ type: 'judge', id: post.id, text: post.text });
     if (!res?.ok || article.dataset.usofId !== post.id) return;
     const p = res.p;
@@ -146,7 +179,7 @@
     }
     if (p < S.hideThreshold) return;
     if (S.autoMute && p >= S.muteThreshold) await muteUser(article, post.handle);
-    if (article.dataset.usofId === post.id && !revealed.has(post.id)) hide(article, post, p);
+    if (article.dataset.usofId === post.id && !revealed.has(post.id)) hide(article, post, 'usomatsu', p);
   }
 
   function scan() {

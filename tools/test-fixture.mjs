@@ -1,4 +1,4 @@
-// 拡張を読み込んだ Chromium で X の見本ページを開き、隠す・表示する・ミュートが動くかを確かめる
+// 拡張を読み込んだ Chromium で X の見本ページを開き、隠す・表示する・ミュート・動画を隠す動きを確かめる
 // 使い方: TYPESAFE_API_KEY=... PLAYWRIGHT_DIR=<playwright の場所（例: ../x-autolike/node_modules/playwright）> npm test
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ext = path.join(root, 'extension');
 const samples = JSON.parse(readFileSync(path.join(root, 'tools/samples.json'), 'utf8'));
 const fixture = readFileSync(path.join(root, 'tools/fixture-x.html'), 'utf8');
+const videos = [
+  { handle: 'video0', text: '週末のキャンプの様子を動画にまとめました', video: 'now' },
+  { handle: 'video1', text: '今日の練習のシュート動画', video: 'later' },
+  { handle: 'video2', text: '', video: 'now' },
+];
+const textPosts = samples.length + videos.filter((v) => v.text).length;
+const usoCount = samples.filter((s) => s.label === 'uso').length;
 const failures = [];
 const check = (ok, label) => {
   console.log(`${ok ? 'OK ' : 'NG '} ${label}`);
@@ -25,7 +32,7 @@ const ctx = await chromium.launchPersistentContext(path.join(root, '.tmp', 'fixt
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent('serviceworker');
 
-async function run(settings) {
+async function run(settings, settle = 3000) {
   await sw.evaluate(
     async ([key, s]) => {
       await chrome.storage.local.clear();
@@ -36,60 +43,88 @@ async function run(settings) {
   const page = await ctx.newPage();
   await page.route('https://x.com/**', (r) => r.fulfill({ contentType: 'text/html', body: fixture }));
   await page.goto('https://x.com/home');
-  await page.evaluate((list) => {
-    list.forEach((s, i) => addPost(`${s.label}${i}`, String(1000 + i), s.text));
-  }, samples);
-  await page.waitForFunction(
-    (n) => document.querySelectorAll('article[data-usof-score]').length === n,
-    samples.length,
-    { timeout: 30000 },
+  await page.evaluate(
+    ([list, vids]) => {
+      list.forEach((s, i) => addPost(`${s.label}${i}`, String(1000 + i), s.text));
+      vids.forEach((v, i) => addPost(v.handle, String(2000 + i), v.text, v.video));
+    },
+    [samples, videos],
   );
+  await page.waitForFunction((n) => document.querySelectorAll('article[data-usof-score]').length === n, textPosts, { timeout: 30000 });
+  await page.waitForTimeout(settle); // 後から読み込まれる動画と、自動ミュートを待つ
   return page;
 }
 
-// 1. 隠す（帯に差し替え）と表示する、手動ミュート
+const snapshot = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('article')].map((a) => ({
+      id: a.dataset.usofId,
+      handle: a.querySelector('[data-testid="User-Name"] a').textContent,
+      score: a.dataset.usofScore ? Number(a.dataset.usofScore) : null,
+      hidden: a.classList.contains('usof-hidden') || a.classList.contains('usof-removed'),
+      removed: a.classList.contains('usof-removed'),
+      by: a.dataset.usofHiddenBy ?? null,
+      band: a.querySelector('.usof-placeholder span')?.textContent ?? null,
+      muteButton: [...a.querySelectorAll('.usof-placeholder button')].some((b) => b.textContent.includes('ミュート')),
+      textVisible: !a.querySelector('[data-testid="tweetText"]') || a.querySelector('[data-testid="tweetText"]').offsetParent !== null,
+    })),
+  );
+const only = (rows, prefix) => rows.filter((r) => r.handle.startsWith(prefix));
+const byId = (page, id) => page.locator(`article[data-usof-id="${id}"]`);
+
+// 1. 既定の設定（帯にミュートのボタンを出す、自動ミュートしない、動画は隠さない）
 let page = await run({ showScore: true });
-const state = await page.evaluate(() =>
-  [...document.querySelectorAll('article')].map((a) => ({
-    handle: a.querySelector('[data-testid="User-Name"] a').textContent,
-    score: Number(a.dataset.usofScore),
-    hidden: a.classList.contains('usof-hidden'),
-    textVisible: a.querySelector('[data-testid="tweetText"]').offsetParent !== null,
-  })),
-);
-for (const s of state) console.log(`   ${s.handle}\t${s.score}\t${s.hidden ? '隠した' : '出した'}`);
-check(state.filter((s) => s.handle.startsWith('uso')).every((s) => s.hidden && !s.textVisible), '作り話っぽい例は全部隠れて本文も見えない');
-check(state.filter((s) => s.handle.startsWith('normal')).every((s) => !s.hidden && s.textVisible), 'ふつうの投稿は1件も隠れない');
-
-const firstId = await page.locator('article.usof-hidden').first().getAttribute('data-usof-id');
-const first = page.locator(`article[data-usof-id="${firstId}"]`);
-await first.locator('.usof-placeholder button', { hasText: 'ミュート' }).click();
-await page.waitForFunction(() => window.__muted.length === 1, null, { timeout: 5000 }).catch(() => {});
-const afterMute = await page.evaluate(() => ({ muted: window.__muted, opened: window.__opened ?? null, menu: document.querySelector('[role="menu"]') !== null }));
-check(afterMute.muted.length === 1 && afterMute.muted[0].startsWith('uso'), `ミュートのボタンで投稿者がミュートされる（${afterMute.muted}）`);
-check(afterMute.opened === null, '帯のボタンを押しても投稿が開かない');
-check(!afterMute.menu, 'ミュート後にメニューが残らない');
-check(await first.locator('.usof-placeholder button', { hasText: 'ミュートしました' }).count() === 1, 'ボタンが「ミュートしました」に変わる');
-check(await first.evaluate((a) => a.classList.contains('usof-hidden')), 'ミュートした後も隠れたまま');
-
-await first.locator('.usof-placeholder button', { hasText: '表示する' }).click();
-check(await first.evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('[data-testid="tweetText"]').offsetParent !== null), '「表示する」で本文が出る');
-const opened = await page.evaluate(() => window.__opened ?? null);
-check(opened === null, '「表示する」を押しても投稿が開かない');
+let rows = await snapshot(page);
+for (const r of rows) console.log(`   ${r.handle}\t${r.score}\t${r.hidden ? '隠した' : '出した'}`);
+check(only(rows, 'uso').every((r) => r.hidden && r.by === 'usomatsu' && !r.textVisible), '作り話っぽい例は全部隠れて本文も見えない');
+check(only(rows, 'normal').every((r) => !r.hidden && r.textVisible), 'ふつうの投稿は1件も隠れない');
+check(only(rows, 'video').every((r) => !r.hidden), '動画を隠すがオフなら、動画つきの投稿は隠れない');
+check(only(rows, 'uso').every((r) => r.muteButton), '既定では、帯にミュートのボタンが出る');
+check((await page.evaluate(() => window.__muted)).length === 0, '自動ミュートがオフなら、だれもミュートされない');
+const target = only(rows, 'uso')[0];
+await byId(page, target.id).locator('.usof-placeholder button', { hasText: 'ミュート' }).click();
+await page.waitForFunction((h) => window.__muted.includes(h), target.handle, { timeout: 5000 }).catch(() => {});
+let after = await page.evaluate(() => ({ muted: window.__muted.slice(), opened: window.__opened ?? null, menu: !!document.querySelector('[role="menu"]') }));
+check(after.muted.join() === target.handle, `帯のボタンで、その投稿者だけがミュートされる（${after.muted}）`);
+check(after.opened === null && !after.menu, '帯のボタンを押しても投稿が開かず、メニューも残らない');
+check((await byId(page, target.id).locator('.usof-placeholder button', { hasText: 'ミュートしました' }).count()) === 1, 'ボタンが「ミュートしました」に変わり、投稿は隠れたまま');
+await byId(page, target.id).locator('.usof-placeholder button', { hasText: '表示する' }).click();
+check(await byId(page, target.id).evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('[data-testid="tweetText"]').offsetParent !== null), '「表示する」で本文が出る');
+check((await page.evaluate(() => window.__opened ?? null)) === null, '「表示する」を押しても投稿が開かない');
 await page.close();
 
-// 2. 自動ミュートと跡を残さず消す
-page = await run({ autoMute: true, muteThreshold: 0.85, hideMode: 'remove' });
-await page.waitForTimeout(3000);
-const auto = await page.evaluate(() => ({
-  muted: window.__muted,
-  expected: [...document.querySelectorAll('article')].filter((a) => Number(a.dataset.usofScore) >= 0.85).map((a) => a.querySelector('[data-testid="User-Name"] a').textContent),
-  removed: document.querySelectorAll('article.usof-removed').length,
-  hiddenUso: [...document.querySelectorAll('article.usof-removed')].every((a) => a.querySelector('[data-testid="User-Name"] a').textContent.startsWith('uso')),
-}));
-console.log(`   自動ミュート: ${auto.muted.join(', ')} / 期待: ${auto.expected.join(', ')}`);
-check(auto.muted.slice().sort().join() === auto.expected.slice().sort().join(), '0.85 以上の投稿者だけが自動ミュートされる');
-check(auto.removed === samples.filter((s) => s.label === 'uso').length && auto.hiddenUso, '跡を残さず消すで、作り話っぽい例だけ消える');
+// 2. ミュートのボタンを出さない
+page = await run({ muteButton: false });
+rows = await snapshot(page);
+check(only(rows, 'uso').every((r) => r.hidden && !r.muteButton), 'ボタンをオフにすると、帯にミュートのボタンが出ない');
+await page.close();
+
+// 3. 自動ミュート（メニューが遅れて開いても、1人ずつ正しく押す）
+page = await run({ autoMute: true, muteThreshold: 0.85 }, 8000);
+rows = await snapshot(page);
+const auto = await page.evaluate(() => window.__muted.slice());
+const expected = only(rows, 'uso').filter((r) => r.score >= 0.85).map((r) => r.handle);
+console.log(`   自動ミュート: ${auto.join(', ')} / 期待: ${expected.join(', ')}`);
+check(auto.slice().sort().join() === expected.slice().sort().join(), '0.85 以上の投稿者が、もれなく重ならずにミュートされる');
+check(!(await page.evaluate(() => !!document.querySelector('[role="menu"]'))), '自動ミュートの後にメニューが残らない');
+check(only(rows, 'uso').every((r) => r.hidden), '自動ミュートした投稿も隠れたまま');
+await page.close();
+
+// 4. 動画つきの投稿を隠す
+page = await run({ hideVideo: true });
+rows = await snapshot(page);
+for (const r of only(rows, 'video')) console.log(`   ${r.handle}\t${r.band}`);
+check(only(rows, 'video').every((r) => r.hidden && r.by === 'video' && r.band?.startsWith('動画つきの投稿を隠しました')), '動画つきの投稿は、後から動画が読み込まれた投稿と本文のない投稿も含めて隠れる');
+check(only(rows, 'uso').every((r) => r.hidden) && only(rows, 'normal').every((r) => !r.hidden), '動画のない投稿の隠し方は変わらない');
+await byId(page, '2000').locator('.usof-placeholder button', { hasText: '表示する' }).click();
+await page.waitForTimeout(500);
+check(await byId(page, '2000').evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('video').offsetParent !== null), '動画つきの投稿も「表示する」で出て、また隠れない');
+await page.close();
+
+// 5. 跡を残さず消す
+page = await run({ hideMode: 'remove', hideVideo: true });
+rows = await snapshot(page);
+check(rows.filter((r) => r.removed).length === usoCount + videos.length && only(rows, 'normal').every((r) => !r.hidden), '跡を残さず消すで、作り話っぽい例と動画つきの投稿だけ消える');
 await page.close();
 
 await ctx.close();

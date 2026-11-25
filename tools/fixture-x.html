@@ -7,7 +7,8 @@
 <script>
   // X の投稿の DOM の形だけをまねる。中身は tools/samples.json から入る
   window.__muted = [];
-  function addPost(handle, id, text) {
+  // video: 'now'＝最初から動画つき / 'later'＝2秒後に動画が読み込まれる
+  function addPost(handle, id, text, video) {
     const cell = document.createElement('div');
     cell.setAttribute('data-testid', 'cellInnerDiv');
     cell.innerHTML = `
@@ -18,10 +19,21 @@
         <div data-testid="tweetText" lang="ja"></div>
       </article>`;
     cell.querySelector('[data-testid="tweetText"]').textContent = text;
+    if (!text) cell.querySelector('[data-testid="tweetText"]').remove();
+    const addVideo = () => {
+      const player = document.createElement('div');
+      player.setAttribute('data-testid', 'videoPlayer');
+      player.append(document.createElement('video'));
+      cell.querySelector('article').append(player);
+    };
+    if (video === 'now') addVideo();
+    if (video === 'later') setTimeout(addVideo, 2000);
     cell.querySelector('article').addEventListener('click', () => (window.__opened = id));
     cell.querySelector('[data-testid="caret"]').addEventListener('click', (e) => {
       e.stopPropagation();
       const layers = document.getElementById('layers');
+      layers.innerHTML = '';
+      setTimeout(() => {
       layers.innerHTML = `<div role="menu">
         <div role="menuitem">@${handle}さんをフォロー</div>
         <div role="menuitem">@${handle}さんをリストに追加/削除</div>
@@ -31,6 +43,7 @@
         window.__muted.push(handle);
         layers.innerHTML = '';
       });
+      }, 400);
     });
     document.getElementById('timeline').append(cell);
   }
