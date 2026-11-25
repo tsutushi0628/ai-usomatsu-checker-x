@@ -1,4 +1,4 @@
-// X の画面で、投稿の本文を拾って判定に回し、作り話っぽい投稿を隠す・投稿者をミュートする。動画つきの投稿と、バッジのないアカウントの投稿も隠せる
+// X の画面で、投稿の本文を拾って判定に回し、嘘松・リプ誘導っぽい投稿を隠す・投稿者をミュートする。動画つきの投稿と、バッジのないアカウントの投稿も隠せる
 (() => {
   // settings.js と同じ既定値（content script は import できないので写す）
   const DEFAULTS = {
@@ -53,6 +53,9 @@
   function reset(article) {
     article.classList.remove('usof-hidden', 'usof-removed');
     delete article.dataset.usofHiddenBy;
+    delete article.dataset.usofScore;
+    delete article.dataset.usofP;
+    delete article.dataset.usofUsomatsu;
     article.querySelectorAll(':scope > .usof-placeholder, :scope > .usof-score').forEach((el) => el.remove());
   }
 
@@ -129,7 +132,7 @@
     box.addEventListener('click', stop);
     const msg = document.createElement('span');
     msg.textContent = {
-      usomatsu: `作り話っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`,
+      usomatsu: `嘘松・リプ誘導っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`,
       video: `動画つきの投稿を隠しました（@${post.handle}）`,
       unverified: `バッジのないアカウントの投稿を隠しました（@${post.handle}）`,
     }[reason];
@@ -178,8 +181,10 @@
   async function judge(article, post) {
     const res = await send({ type: 'judge', id: post.id, text: post.text });
     if (!res?.ok || article.dataset.usofId !== post.id) return;
-    const p = res.p;
+    const { p, usomatsu } = res;
     article.dataset.usofScore = p.toFixed(2);
+    article.dataset.usofP = String(p);
+    article.dataset.usofUsomatsu = String(usomatsu);
 
     if (S.showScore) {
       article.querySelectorAll(':scope > .usof-score').forEach((el) => el.remove()); // 判定が重なっても1枚だけ出す
@@ -189,7 +194,7 @@
       article.append(badge);
     }
     if (p < S.hideThreshold) return;
-    if (S.autoMute && p >= S.muteThreshold) await muteUser(article, post.handle);
+    if (S.autoMute && usomatsu >= S.muteThreshold) await muteUser(article, post.handle);
     if (article.dataset.usofId === post.id && !revealed.has(post.id)) hide(article, post, 'usomatsu', p);
   }
 
@@ -202,7 +207,6 @@
     document.querySelectorAll('article[data-testid="tweet"]').forEach((a) => {
       reset(a);
       delete a.dataset.usofId;
-      delete a.dataset.usofScore;
     });
     scan();
   }

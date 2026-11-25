@@ -1,9 +1,10 @@
 // 拡張を読み込んだ Chromium で X の見本ページを開き、隠す・表示する・ミュート・動画を隠す動きを確かめる
 // 使い方: TYPESAFE_API_KEY=... PLAYWRIGHT_DIR=<playwright の場所（例: ../x-autolike/node_modules/playwright）> npm test
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { DEFAULTS } from '../extension/settings.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_DIR);
@@ -17,14 +18,17 @@ const videos = [
   { handle: 'video2', text: '', video: 'now' },
 ];
 const textPosts = samples.length + videos.filter((v) => v.text).length;
-const usoCount = samples.filter((s) => s.label === 'uso').length;
+const hiddenSampleCount = samples.filter((s) => s.label === 'uso' || s.label === 'kaiwa').length;
 const failures = [];
 const check = (ok, label) => {
   console.log(`${ok ? 'OK ' : 'NG '} ${label}`);
   if (!ok) failures.push(label);
 };
 
-const ctx = await chromium.launchPersistentContext(path.join(root, '.tmp', 'fixture-profile'), {
+// 毎回新しいプロファイルで開く。使い回すと、前の版の拡張が動くことがある
+mkdirSync(path.join(root, '.tmp'), { recursive: true });
+const profile = mkdtempSync(path.join(root, '.tmp', 'fixture-profile-'));
+const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium',
   headless: true,
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
@@ -63,6 +67,8 @@ const snapshot = (page) =>
       id: a.dataset.usofId,
       handle: a.querySelector('[data-testid="User-Name"] a').textContent,
       score: a.dataset.usofScore ? Number(a.dataset.usofScore) : null,
+      p: a.dataset.usofP ? Number(a.dataset.usofP) : null,
+      usomatsu: a.dataset.usofUsomatsu ? Number(a.dataset.usofUsomatsu) : null,
       hidden: a.classList.contains('usof-hidden') || a.classList.contains('usof-removed'),
       removed: a.classList.contains('usof-removed'),
       by: a.dataset.usofHiddenBy ?? null,
@@ -105,6 +111,9 @@ check(float.sameHeight, '嘘松度を出しても投稿の高さが変わらな�
 check(float.single, '嘘松度は1つの投稿に1枚だけ');
 for (const r of rows) console.log(`   ${r.handle}\t${r.score}\t${r.hidden ? '隠した' : '出した'}`);
 check(only(rows, 'uso').every((r) => r.hidden && r.by === 'usomatsu' && !r.textVisible), '作り話っぽい例は全部隠れて本文も見えない');
+const kaiwaRow = only(rows, 'kaiwa')[0];
+check(kaiwaRow?.hidden && kaiwaRow.by === 'usomatsu' && kaiwaRow.band?.startsWith('嘘松・リプ誘導っぽい投稿を隠しました'), '会話形式の例は新しい帯で隠れる');
+check(kaiwaRow?.p >= DEFAULTS.muteThreshold && kaiwaRow?.usomatsu < DEFAULTS.muteThreshold, '会話形式の例は統合確率が0.85以上、嘘松確率が0.85未満');
 check(only(rows, 'normal').every((r) => !r.hidden && r.textVisible), 'ふつうの投稿は1件も隠れない');
 check(only(rows, 'video').every((r) => !r.hidden), '動画を隠すがオフなら、動画つきの投稿は隠れない');
 check(only(rows, 'uso').every((r) => r.muteButton), '既定では、帯にミュートのボタンが出る');
@@ -128,12 +137,14 @@ check(only(rows, 'uso').every((r) => r.hidden && !r.muteButton), 'ボタンを�
 await page.close();
 
 // 3. 自動ミュート（メニューが遅れて開いても、1人ずつ正しく押す）
-page = await run({ autoMute: true, muteThreshold: 0.85 }, 8000);
+page = await run({ autoMute: true, muteThreshold: DEFAULTS.muteThreshold }, 8000);
 rows = await snapshot(page);
 const auto = await page.evaluate(() => window.__muted.slice());
-const expected = only(rows, 'uso').filter((r) => r.score >= 0.85).map((r) => r.handle);
+const expected = rows.filter((r) => r.usomatsu !== null && r.usomatsu >= DEFAULTS.muteThreshold).map((r) => r.handle);
 console.log(`   自動ミュート: ${auto.join(', ')} / 期待: ${expected.join(', ')}`);
-check(auto.slice().sort().join() === expected.slice().sort().join(), '0.85 以上の投稿者が、もれなく重ならずにミュートされる');
+check(expected.length > 0 && auto.slice().sort().join() === expected.slice().sort().join(), '嘘松確率が0.85以上の投稿者が、もれなく重ならずにミュートされる');
+const kaiwaHandle = only(rows, 'kaiwa')[0]?.handle;
+check(kaiwaHandle !== undefined && !auto.includes(kaiwaHandle), '会話形式の例は自動ミュートされない');
 check(!(await page.evaluate(() => !!document.querySelector('[role="menu"]'))), '自動ミュートの後にメニューが残らない');
 check(only(rows, 'uso').every((r) => r.hidden), '自動ミュートした投稿も隠れたまま');
 await page.close();
@@ -180,9 +191,10 @@ await page.close();
 // 6. 跡を残さず消す
 page = await run({ hideMode: 'remove', hideVideo: true });
 rows = await snapshot(page);
-check(rows.filter((r) => r.removed).length === usoCount + videos.length && only(rows, 'normal').every((r) => !r.hidden), '跡を残さず消すで、作り話っぽい例と動画つきの投稿だけ消える');
+check(rows.filter((r) => r.removed).length === hiddenSampleCount + videos.length && only(rows, 'normal').every((r) => !r.hidden), '跡を残さず消すで、対象例と動画つきの投稿だけ消える');
 await page.close();
 
 await ctx.close();
+rmSync(profile, { recursive: true, force: true });
 console.log(failures.length ? `NG ${failures.length} 件` : '全部 OK');
 process.exit(failures.length ? 1 : 0);

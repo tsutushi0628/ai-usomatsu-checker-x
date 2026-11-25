@@ -1,11 +1,11 @@
-// 投稿の本文を Jev に送り、作り話っぽさの確率を返す。API キーを使うのはここだけ
-import { QUESTION } from './question.js';
+// 投稿の本文を Jev に送り、判定結果を返す。API キーを使うのはここだけ
+import { QUESTIONS, readAnswers } from './question.js';
 import { DEFAULTS } from './settings.js';
 
 const API_URL = 'https://api.typesafe.ai/v1/systemone';
 const PARALLEL = 4;
 
-const cache = new Map(); // 投稿ID → 確率（ブラウザを閉じるまで）
+const cache = new Map(); // 投稿ID → 判定結果（ブラウザを閉じるまで）
 const inflight = new Map(); // 投稿ID → 判定中の Promise
 const queue = [];
 let running = 0;
@@ -18,15 +18,13 @@ async function callJev(apiKey, text) {
   const res = await fetch(API_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'jev-latest', state: { post: text }, questions: { usomatsu: QUESTION } }),
+    body: JSON.stringify({ model: 'jev-latest', state: { post: text }, questions: QUESTIONS }),
   });
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`Jev ${res.status}: ${body.slice(0, 200)}`);
   }
-  const p = (await res.json())?.answers?.usomatsu?.noul;
-  if (typeof p !== 'number' || !Number.isFinite(p)) throw new Error('Jev の返事に確率がない');
-  return p;
+  return readAnswers((await res.json())?.answers);
 }
 
 function pump() {
@@ -48,9 +46,9 @@ function judge(id, text) {
       try {
         const { apiKey } = await getSettings();
         if (!apiKey) throw new Error('API キーが未設定');
-        const p = await callJev(apiKey, text);
-        cache.set(id, p);
-        resolve(p);
+        const result = await callJev(apiKey, text);
+        cache.set(id, result);
+        resolve(result);
       } catch (e) {
         await chrome.storage.local.set({ lastError: `${new Date().toLocaleString()} ${e.message}` });
         reject(e);
@@ -67,7 +65,7 @@ function judge(id, text) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'judge') {
     judge(msg.id, msg.text).then(
-      (p) => sendResponse({ ok: true, p }),
+      (result) => sendResponse({ ok: true, ...result }),
       (e) => sendResponse({ ok: false, error: e.message }),
     );
     return true;
