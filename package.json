@@ -1,0 +1,9 @@
+{
+  "name": "x-usomatsu-filter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "probe": "node tools/probe-jev.mjs tools/samples.json",
+    "test": "node tools/test-fixture.mjs"
+  }
+}

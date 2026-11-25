@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>X の画面の見本（テスト用）</title></head>
+<body>
+<div id="timeline"></div>
+<div id="layers"></div>
+<script>
+  // X の投稿の DOM の形だけをまねる。中身は tools/samples.json から入る
+  window.__muted = [];
+  function addPost(handle, id, text) {
+    const cell = document.createElement('div');
+    cell.setAttribute('data-testid', 'cellInnerDiv');
+    cell.innerHTML = `
+      <article data-testid="tweet" role="article">
+        <div data-testid="User-Name"><a href="/${handle}">${handle}</a>
+          <a href="/${handle}/status/${id}"><time datetime="2026-11-25T00:00:00Z">1時間</time></a></div>
+        <button data-testid="caret" aria-label="もっと見る">…</button>
+        <div data-testid="tweetText" lang="ja"></div>
+      </article>`;
+    cell.querySelector('[data-testid="tweetText"]').textContent = text;
+    cell.querySelector('article').addEventListener('click', () => (window.__opened = id));
+    cell.querySelector('[data-testid="caret"]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const layers = document.getElementById('layers');
+      layers.innerHTML = `<div role="menu">
+        <div role="menuitem">@${handle}さんをフォロー</div>
+        <div role="menuitem">@${handle}さんをリストに追加/削除</div>
+        <div role="menuitem" data-mute>@${handle}さんをミュート</div>
+        <div role="menuitem">@${handle}さんをブロック</div></div>`;
+      layers.querySelector('[data-mute]').addEventListener('click', () => {
+        window.__muted.push(handle);
+        layers.innerHTML = '';
+      });
+    });
+    document.getElementById('timeline').append(cell);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.getElementById('layers').innerHTML = '';
+  });
+</script>
+</body>
+</html>

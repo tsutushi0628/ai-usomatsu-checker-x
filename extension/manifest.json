@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "嘘松フィルター（試作）",
+  "version": "0.1.0",
+  "description": "X のタイムラインで、作り話っぽい体験談を Jev で判定して隠す。投稿者のミュートもできる",
+  "permissions": ["storage"],
+  "host_permissions": ["https://x.com/*", "https://twitter.com/*", "https://api.typesafe.ai/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html",
+  "action": { "default_title": "嘘松フィルターの設定" }
+}

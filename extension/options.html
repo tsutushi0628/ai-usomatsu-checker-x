@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>嘘松フィルターの設定</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1>嘘松フィルターの設定</h1>
+
+  <section>
+    <h2>Jev の API キー</h2>
+    <label>API キー <input id="apiKey" type="password" autocomplete="off"></label>
+    <p class="note">キーはこのブラウザの中にだけ保存します。投稿の本文は判定のために Jev（api.typesafe.ai）へ送ります。</p>
+  </section>
+
+  <section>
+    <h2>隠す</h2>
+    <label><input id="enabled" type="checkbox"> フィルターを使う</label>
+    <label>隠す確率 <input id="hideThreshold" type="number" min="0" max="1" step="0.05"></label>
+    <fieldset>
+      <legend>隠し方</legend>
+      <label><input type="radio" name="hideMode" value="placeholder"> 「隠しました」の帯に差し替える（表示・ミュートのボタンつき）</label>
+      <label><input type="radio" name="hideMode" value="remove"> 跡を残さず消す</label>
+    </fieldset>
+    <label><input id="showScore" type="checkbox"> すべての投稿に嘘松度を出す（隠す確率を決める目安用）</label>
+  </section>
+
+  <section>
+    <h2>ミュート</h2>
+    <label><input id="autoMute" type="checkbox"> 確率が高い投稿は、投稿者を自動でミュートする</label>
+    <label>自動ミュートする確率 <input id="muteThreshold" type="number" min="0" max="1" step="0.05"></label>
+    <p class="note">ミュートは X の「…」メニューの「ミュート」を拡張が押します。解除は X の設定の「ミュートしているアカウント」から行います。</p>
+  </section>
+
+  <section>
+    <h2>エラー</h2>
+    <p id="lastError" class="note"></p>
+  </section>
+
+  <p id="saved" class="note" aria-live="polite"></p>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

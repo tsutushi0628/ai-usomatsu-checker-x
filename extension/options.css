@@ -1,0 +1,49 @@
+body {
+  margin: 0;
+  font: 15px/1.7 system-ui, sans-serif;
+  color: rgb(15, 20, 25);
+}
+
+main {
+  width: min(100% - 32px, 640px);
+  margin: 32px auto;
+}
+
+h1 {
+  font-size: 22px;
+}
+
+h2 {
+  margin-top: 0;
+  font-size: 17px;
+}
+
+section {
+  padding: 16px 0;
+  border-top: 1px solid rgb(207, 217, 222);
+}
+
+label {
+  display: block;
+  margin: 8px 0;
+}
+
+fieldset {
+  margin: 8px 0;
+  border: 0;
+  padding: 0;
+}
+
+input[type="number"] {
+  width: 6em;
+}
+
+input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.note {
+  font-size: 13px;
+  color: rgb(83, 100, 113);
+}

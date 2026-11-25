@@ -1,0 +1,184 @@
+// X の画面で、投稿の本文を拾って判定に回し、作り話っぽい投稿を隠す・投稿者をミュートする
+(() => {
+  // settings.js と同じ既定値（content script は import できないので写す）
+  const DEFAULTS = {
+    enabled: true,
+    hideThreshold: 0.6,
+    hideMode: 'placeholder',
+    autoMute: false,
+    muteThreshold: 0.85,
+    showScore: false,
+  };
+  let S = { ...DEFAULTS };
+  const revealed = new Set(); // 「表示する」を押した投稿ID
+  const muted = new Set(); // このタブでミュートした投稿者
+
+  const STATUS_RE = /^\/([^/]+)\/status\/(\d+)/;
+
+  function readPost(article) {
+    const timeLink = [...article.querySelectorAll('a[href*="/status/"]')].find((a) => a.querySelector('time'));
+    const m = timeLink && new URL(timeLink.href).pathname.match(STATUS_RE);
+    if (!m) return null;
+    const text = [...article.querySelectorAll('[data-testid="tweetText"]')]
+      .map((el) => el.innerText.trim())
+      .filter(Boolean)
+      .join('\n');
+    if (!text) return null;
+    return { handle: m[1], id: m[2], text };
+  }
+
+  function send(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (res) => resolve(chrome.runtime.lastError ? null : res));
+      } catch {
+        resolve(null); // 拡張を読み直した後の古いタブ
+      }
+    });
+  }
+
+  function reset(article) {
+    article.classList.remove('usof-hidden', 'usof-removed');
+    article.querySelectorAll(':scope > .usof-placeholder, :scope > .usof-score').forEach((el) => el.remove());
+  }
+
+  function waitFor(find, timeout = 3000) {
+    return new Promise((resolve) => {
+      const t0 = Date.now();
+      const tick = () => {
+        const found = find();
+        if (found || Date.now() - t0 > timeout) return resolve(found || null);
+        setTimeout(tick, 100);
+      };
+      tick();
+    });
+  }
+
+  function closeMenu() {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+  }
+
+  // 「…」メニューから「@xxx さんをミュート」を押す。押せたら true
+  async function muteUser(article, handle) {
+    if (muted.has(handle.toLowerCase())) return true;
+    const caret = article.querySelector('[data-testid="caret"]');
+    if (!caret) return false;
+    const wasHidden = article.classList.contains('usof-hidden') || article.classList.contains('usof-removed');
+    const keep = [...article.classList].filter((c) => c.startsWith('usof-'));
+    article.classList.remove(...keep);
+    caret.click();
+    const item = await waitFor(() =>
+      [...document.querySelectorAll('[role="menuitem"]')].find((el) =>
+        el.innerText.toLowerCase().includes(`@${handle.toLowerCase()}`) && /ミュート|mute/i.test(el.innerText),
+      ),
+    );
+    let ok = false;
+    if (!item) {
+      closeMenu();
+    } else if (/解除|unmute/i.test(item.innerText)) {
+      closeMenu(); // もうミュート済み
+      ok = true;
+    } else {
+      item.click();
+      ok = true;
+    }
+    if (ok) muted.add(handle.toLowerCase());
+    if (wasHidden) article.classList.add(...keep);
+    return ok;
+  }
+
+  function stop(e) {
+    e.stopPropagation(); // 投稿を開くクリックに伝わらないようにする
+    e.preventDefault();
+  }
+
+  function hide(article, post, p) {
+    if (S.hideMode === 'remove') {
+      article.classList.add('usof-removed');
+      return;
+    }
+    const box = document.createElement('div');
+    box.className = 'usof-placeholder';
+    box.addEventListener('click', stop);
+    const msg = document.createElement('span');
+    msg.textContent = `作り話っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`;
+    const show = document.createElement('button');
+    show.textContent = '表示する';
+    show.addEventListener('click', (e) => {
+      stop(e);
+      revealed.add(post.id);
+      reset(article);
+    });
+    const mute = document.createElement('button');
+    mute.textContent = muted.has(post.handle.toLowerCase()) ? 'ミュート済み' : `@${post.handle} をミュート`;
+    mute.disabled = muted.has(post.handle.toLowerCase());
+    mute.addEventListener('click', async (e) => {
+      stop(e);
+      mute.disabled = true;
+      mute.textContent = 'ミュート中…';
+      const ok = await muteUser(article, post.handle);
+      mute.textContent = ok ? 'ミュートしました' : 'ミュートできませんでした';
+      mute.disabled = ok;
+    });
+    box.append(msg, show, mute);
+    article.append(box);
+    article.classList.add('usof-hidden');
+  }
+
+  async function handle(article) {
+    const post = readPost(article);
+    if (!post) return;
+    if (article.dataset.usofId === post.id) return;
+    reset(article);
+    article.dataset.usofId = post.id;
+    if (revealed.has(post.id)) return;
+
+    const res = await send({ type: 'judge', id: post.id, text: post.text });
+    if (!res?.ok || article.dataset.usofId !== post.id) return;
+    const p = res.p;
+    article.dataset.usofScore = p.toFixed(2);
+
+    if (S.showScore) {
+      const badge = document.createElement('span');
+      badge.className = 'usof-score';
+      badge.textContent = `嘘松度 ${Math.round(p * 100)}%`;
+      article.append(badge);
+    }
+    if (p < S.hideThreshold) return;
+    if (S.autoMute && p >= S.muteThreshold) await muteUser(article, post.handle);
+    if (article.dataset.usofId === post.id && !revealed.has(post.id)) hide(article, post, p);
+  }
+
+  function scan() {
+    if (!S.enabled) return;
+    document.querySelectorAll('article[data-testid="tweet"]').forEach(handle);
+  }
+
+  function rescanAll() {
+    document.querySelectorAll('article[data-testid="tweet"]').forEach((a) => {
+      reset(a);
+      delete a.dataset.usofId;
+      delete a.dataset.usofScore;
+    });
+    scan();
+  }
+
+  let timer = null;
+  new MutationObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(scan, 150);
+  }).observe(document.body, { childList: true, subtree: true });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const keys = Object.keys(changes).filter((k) => k in DEFAULTS || k === 'apiKey');
+    if (!keys.length) return;
+    for (const k of keys) if (k in DEFAULTS) S[k] = changes[k].newValue ?? DEFAULTS[k];
+    rescanAll();
+  });
+
+  chrome.storage.local.get(Object.keys(DEFAULTS), (v) => {
+    S = { ...DEFAULTS, ...v };
+    scan();
+  });
+})();
