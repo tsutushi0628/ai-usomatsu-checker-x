@@ -31,11 +31,31 @@ export const QUESTIONS = {
       false: '地の文の中で発言を引いている。または、質問と回答の案内、項目と説明、告知、一覧',
     },
   },
+  lure: {
+    type: 'noul',
+    instructions: '`post` は、続きや残りや答えや補足のあるリプ欄や次の投稿へ、読む人を言葉や記号で誘っているか。',
+    criteria: {
+      true: '続き、残り、答え、詳しい説明が、リプ、ツリー、スレッドなど、この投稿の下や次の投稿にあると伝えている。矢印、「続き」、スレッドの印、1/5 のような通し番号だけで誘う書き方も当たる',
+      false: '誘う言葉も記号も無い。または、途中で切れた文章、外部のページへのリンク、連載や作品の更新と次回の予定の告知、返信やコメントをくれた人への応答、暮らしや作業の予定',
+    },
+  },
 };
 
+// 全文が届いた投稿にだけ足す質問
+const UNFINISHED = {
+  type: 'noul',
+  instructions: '`post` は、話や一覧や手順や問いを途中まで見せて、結末や残りを書かずに終わっているか。',
+  criteria: {
+    true: '話や一覧や手順や問いの中身が書かれていて、結末、上の順位、残りの項目や手順、答えの手前で止まっている',
+    false: '短いつぶやき、言いさしの独り言、予定や気持ちで終わる近況、連載や作品や外部のページの知らせ。または、書くことを書き終えている',
+  },
+};
+
+export const questionsFor = (full) => (full ? { ...QUESTIONS, unfinished: UNFINISHED } : QUESTIONS);
+
 // 隠す確率と、自動ミュートに使う確率を返す
-export function readAnswers(answers) {
-  const values = Object.keys(QUESTIONS).map((id) => answers?.[id]?.noul);
+export function readAnswers(answers, full) {
+  const values = Object.keys(questionsFor(full)).map((id) => answers?.[id]?.noul);
   if (!values.every(Number.isFinite)) throw new Error('Jev の返事に確率がない');
   return { p: Math.max(...values), usomatsu: answers.usomatsu.noul };
 }

@@ -18,7 +18,9 @@ const videos = [
   { handle: 'video2', text: '', video: 'now' },
 ];
 const textPosts = samples.length + videos.filter((v) => v.text).length;
-const hiddenSampleCount = samples.filter((s) => s.label === 'uso' || s.label === 'kaiwa').length;
+const hiddenSampleCount = samples.filter(
+  (s) => s.label === 'uso' || s.label === 'kaiwa' || (s.label === 'bait' && s.text.includes('続きはリプ欄へ')),
+).length;
 const failures = [];
 const check = (ok, label) => {
   console.log(`${ok ? 'OK ' : 'NG '} ${label}`);
@@ -36,7 +38,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent('serviceworker');
 
-// extra: 見本に足す投稿 { handle, id, text, verified, quote }
+// extra: 見本に足す投稿 { handle, id, text, verified, quote, showMore, imageAlt }
 async function run(settings, settle = 3000, extra = []) {
   await sw.evaluate(
     async ([key, s]) => {
@@ -52,11 +54,11 @@ async function run(settings, settle = 3000, extra = []) {
     ([list, vids, more]) => {
       list.forEach((s, i) => addPost(`${s.label}${i}`, String(1000 + i), s.text));
       vids.forEach((v, i) => addPost(v.handle, String(2000 + i), v.text, v.video));
-      more.forEach((m) => addPost(m.handle, m.id, m.text, null, m.verified, m.quote));
+      more.forEach((m) => addPost(m.handle, m.id, m.text, null, m.verified, m.quote, m.showMore, m.imageAlt));
     },
     [samples, videos, extra],
   );
-  await page.waitForFunction((n) => document.querySelectorAll('article[data-usof-score]').length === n, textPosts + extra.length, { timeout: 30000 });
+  await page.waitForFunction((n) => document.querySelectorAll('article[data-usof-score]').length === n, textPosts + extra.filter((m) => m.text || m.imageAlt).length, { timeout: 30000 });
   await page.waitForTimeout(settle); // 後から読み込まれる動画と、自動ミュートを待つ
   return page;
 }
@@ -69,6 +71,7 @@ const snapshot = (page) =>
       score: a.dataset.usofScore ? Number(a.dataset.usofScore) : null,
       p: a.dataset.usofP ? Number(a.dataset.usofP) : null,
       usomatsu: a.dataset.usofUsomatsu ? Number(a.dataset.usofUsomatsu) : null,
+      full: a.dataset.usofFull ?? null,
       hidden: a.classList.contains('usof-hidden') || a.classList.contains('usof-removed'),
       removed: a.classList.contains('usof-removed'),
       by: a.dataset.usofHiddenBy ?? null,
@@ -115,6 +118,11 @@ const kaiwaRow = only(rows, 'kaiwa')[0];
 check(kaiwaRow?.hidden && kaiwaRow.by === 'usomatsu' && kaiwaRow.band?.startsWith('嘘松・リプ誘導っぽい投稿を隠しました'), '会話形式の例は新しい帯で隠れる');
 check(kaiwaRow?.p >= DEFAULTS.muteThreshold && kaiwaRow?.usomatsu < DEFAULTS.muteThreshold, '会話形式の例は統合確率が0.85以上、嘘松確率が0.85未満');
 check(only(rows, 'normal').every((r) => !r.hidden && r.textVisible), 'ふつうの投稿は1件も隠れない');
+const baitSamples = samples.map((s, i) => ({ ...s, id: String(1000 + i) })).filter((s) => s.label === 'bait');
+const baitRows = only(rows, 'bait');
+const replyLureRow = baitRows.find((r) => r.id === baitSamples[0].id);
+const unfinishedRow = baitRows.find((r) => r.id === baitSamples[1].id);
+check(baitRows.length === 2 && replyLureRow?.hidden && !unfinishedRow?.hidden, '目印がないとき、リプ誘導は隠れ、途中で切れた一覧は残る');
 check(only(rows, 'video').every((r) => !r.hidden), '動画を隠すがオフなら、動画つきの投稿は隠れない');
 check(only(rows, 'uso').every((r) => r.muteButton), '既定では、帯にミュートのボタンが出る');
 check((await page.evaluate(() => window.__muted)).length === 0, '自動ミュートがオフなら、だれもミュートされない');
@@ -128,6 +136,35 @@ check((await byId(page, target.id).locator('.usof-placeholder button', { hasText
 await byId(page, target.id).locator('.usof-placeholder button', { hasText: '表示する' }).click();
 check(await byId(page, target.id).evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('[data-testid="tweetText"]').offsetParent !== null), '「表示する」で本文が出る');
 check((await page.evaluate(() => window.__opened ?? null)) === null, '「表示する」を押しても投稿が開かない');
+await page.close();
+
+// 1a. リプ誘導、途中で切れた一覧、折り畳み、絵文字画像の本文
+const morePosts = [
+  { handle: 'collapsed', id: '4000', text: '週末に読んだ本の感想です', showMore: true },
+  { handle: 'emoji-alt', id: '4001', text: '', imageAlt: '続きはリプ欄へ👇' },
+];
+page = await run({ showScore: true }, 3000, morePosts);
+rows = await snapshot(page);
+const marked = rows.find((r) => r.id === '4000');
+check(only(rows, 'bait').length === 2 && only(rows, 'bait').every((r) => r.hidden), '目印つき投稿がある回では、リプ誘導と途中で切れた一覧が隠れる');
+check(marked?.full === 'false', '畳まれている投稿に全文扱いの質問を送らない');
+const emojiRow = only(rows, 'emoji-alt')[0];
+check(emojiRow !== undefined && emojiRow.score !== null && emojiRow.hidden, '絵文字画像の alt が本文に入り、リプ誘導として隠れる');
+await byId(page, '4000').evaluate((article) => {
+  delete article.dataset.usofScore;
+  delete article.dataset.usofP;
+  delete article.dataset.usofUsomatsu;
+  article.querySelectorAll(':scope > .usof-score').forEach((badge) => badge.remove());
+});
+await byId(page, '4000').locator('[data-testid="tweet-text-show-more-link"]').click();
+await page.waitForFunction(() => {
+  const article = document.querySelector('article[data-usof-id="4000"]');
+  return article?.dataset.usofFull === 'true' && article.dataset.usofScore !== undefined;
+}, null, { timeout: 30000 });
+check(
+  await byId(page, '4000').evaluate((article) => article.dataset.usofFull === 'true' && article.dataset.usofScore !== undefined),
+  '目印を押して消すと、全文扱いで聞き直す',
+);
 await page.close();
 
 // 2. ミュートのボタンを出さない

@@ -13,20 +13,37 @@
     showScore: false,
   };
   let S = { ...DEFAULTS };
+  let moreSeen = false;
   const revealed = new Set(); // 「表示する」を押した投稿ID
   const muted = new Set(); // このタブでミュートした投稿者
 
   const STATUS_RE = /^\/([^/]+)\/status\/(\d+)/;
 
+  function textOf(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node.data;
+    }
+    if (node.nodeName === 'IMG') {
+      return node.alt;
+    }
+    if (node.nodeName === 'BR') {
+      return '\n';
+    }
+    return [...node.childNodes].map(textOf).join('');
+  }
+
   function readPost(article) {
     const timeLink = [...article.querySelectorAll('a[href*="/status/"]')].find((a) => a.querySelector('time'));
     const m = timeLink && new URL(timeLink.href).pathname.match(STATUS_RE);
     if (!m) return null;
-    const text = [...article.querySelectorAll('[data-testid="tweetText"]')]
-      .map((el) => el.innerText.trim())
+    const textElements = [...article.querySelectorAll('[data-testid="tweetText"]')];
+    const text = textElements
+      .map((el) => textOf(el).trim())
       .filter(Boolean)
       .join('\n');
-    return { handle: m[1], id: m[2], text };
+    const full =
+      moreSeen && textElements.length === 1 && !article.querySelector('[data-testid="tweet-text-show-more-link"]');
+    return { handle: m[1], id: m[2], text, full };
   }
 
   function send(msg) {
@@ -56,6 +73,7 @@
     delete article.dataset.usofScore;
     delete article.dataset.usofP;
     delete article.dataset.usofUsomatsu;
+    delete article.dataset.usofFull;
     article.querySelectorAll(':scope > .usof-placeholder, :scope > .usof-score').forEach((el) => el.remove());
   }
 
@@ -171,16 +189,23 @@
     if (article.dataset.usofId !== post.id) {
       reset(article);
       article.dataset.usofId = post.id;
-      if (!revealed.has(post.id) && post.text) judge(article, post);
+      article.dataset.usofFull = String(post.full);
+      if (!revealed.has(post.id) && post.text) judge(article, post, post.full);
+    } else if (article.dataset.usofFull !== String(post.full)) {
+      // 「さらに表示」を開いた・引用が後から出た投稿は、全文かどうかが変わるので聞き直す
+      article.dataset.usofFull = String(post.full);
+      if (!article.dataset.usofHiddenBy && !revealed.has(post.id) && post.text) {
+        judge(article, post, post.full);
+      }
     }
     if (revealed.has(post.id)) return;
     if (S.hideVideo && hasVideo(article)) hide(article, post, 'video');
     if (S.hideUnverified && isUnverified(article)) hide(article, post, 'unverified');
   }
 
-  async function judge(article, post) {
-    const res = await send({ type: 'judge', id: post.id, text: post.text });
-    if (!res?.ok || article.dataset.usofId !== post.id) return;
+  async function judge(article, post, full) {
+    const res = await send({ type: 'judge', id: post.id, text: post.text, full });
+    if (!res?.ok || article.dataset.usofId !== post.id || article.dataset.usofFull !== String(full)) return;
     const { p, usomatsu } = res;
     article.dataset.usofScore = p.toFixed(2);
     article.dataset.usofP = String(p);
@@ -200,6 +225,9 @@
 
   function scan() {
     if (!S.enabled) return;
+    if (!moreSeen && document.querySelector('[data-testid="tweet-text-show-more-link"]')) {
+      moreSeen = true;
+    }
     document.querySelectorAll('article[data-testid="tweet"]').forEach(handle);
   }
 

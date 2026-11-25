@@ -8,8 +8,8 @@
   // X の投稿の DOM の形だけをまねる。中身は tools/samples.json から入る
   window.__muted = [];
   // video: 'now'＝最初から動画つき / 'later'＝2秒後に動画が読み込まれる
-  // verified: true＝名前の横に認証バッジ / quote: 引用された投稿 { handle, verified }
-  function addPost(handle, id, text, video, verified, quote) {
+  // verified: true＝名前の横に認証バッジ / quote: 引用された投稿 { handle, verified } / showMore: 目印 / imageAlt: 絵文字画像の alt
+  function addPost(handle, id, text, video, verified, quote, showMore, imageAlt) {
     const cell = document.createElement('div');
     cell.setAttribute('data-testid', 'cellInnerDiv');
     cell.innerHTML = `
@@ -19,8 +19,24 @@
         <button data-testid="caret" aria-label="もっと見る">…</button>
         <div data-testid="tweetText" lang="ja"></div>
       </article>`;
-    cell.querySelector('[data-testid="tweetText"]').textContent = text;
-    if (!text) cell.querySelector('[data-testid="tweetText"]').remove();
+    const tweetText = cell.querySelector('[data-testid="tweetText"]');
+    tweetText.textContent = text;
+    if (imageAlt) {
+      const image = document.createElement('img');
+      image.alt = imageAlt;
+      tweetText.append(image);
+    }
+    if (!text && !imageAlt) tweetText.remove();
+    if (showMore) {
+      const link = document.createElement('button');
+      link.setAttribute('data-testid', 'tweet-text-show-more-link');
+      link.textContent = 'さらに表示';
+      link.addEventListener('click', (event) => {
+        event.stopPropagation();
+        link.remove();
+      });
+      cell.querySelector('article').append(link);
+    }
     const badge = '<svg data-testid="icon-verified"></svg>';
     if (verified) cell.querySelector('[data-testid="User-Name"] a').insertAdjacentHTML('beforeend', badge);
     if (quote) {
