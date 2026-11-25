@@ -33,9 +33,21 @@ article.usof-removed {
   opacity: 0.6;
 }
 
+article:has(> .usof-score) {
+  position: relative;
+}
+
+/* 投稿の右上に重ねる。下にある投稿のボタンは、そのまま押せる */
 .usof-score {
-  display: block;
-  padding: 0 16px 8px;
+  position: absolute;
+  top: 8px;
+  right: 88px;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgb(15 20 25 / 0.6);
+  color: rgb(255, 255, 255);
   font: 12px/1.4 system-ui, sans-serif;
-  color: rgb(113, 118, 123);
+  white-space: nowrap;
+  pointer-events: none;
 }

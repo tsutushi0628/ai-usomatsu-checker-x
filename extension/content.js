@@ -182,6 +182,7 @@
     article.dataset.usofScore = p.toFixed(2);
 
     if (S.showScore) {
+      article.querySelectorAll(':scope > .usof-score').forEach((el) => el.remove()); // 判定が重なっても1枚だけ出す
       const badge = document.createElement('span');
       badge.className = 'usof-score';
       badge.textContent = `嘘松度 ${Math.round(p * 100)}%`;

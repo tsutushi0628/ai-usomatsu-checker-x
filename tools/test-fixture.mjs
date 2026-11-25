@@ -77,6 +77,32 @@ const byId = (page, id) => page.locator(`article[data-usof-id="${id}"]`);
 // 1. 既定の設定（帯にミュートのボタンを出す、自動ミュートしない、動画は隠さない）
 let page = await run({ showScore: true });
 let rows = await snapshot(page);
+const float = await page.evaluate(() => {
+  const article = [...document.querySelectorAll('article:not(.usof-hidden)')].find((a) => a.querySelector(':scope > .usof-score'));
+  const badge = article.querySelector(':scope > .usof-score');
+  article.scrollIntoView({ block: 'center' });
+  const css = getComputedStyle(badge);
+  const b = badge.getBoundingClientRect();
+  const a = article.getBoundingClientRect();
+  const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+  const out = {
+    position: css.position,
+    background: css.backgroundColor,
+    inside: b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom,
+    through: hit !== badge && article.contains(hit),
+    single: [...document.querySelectorAll('article')].every((x) => x.querySelectorAll(':scope > .usof-score').length <= 1),
+  };
+  badge.style.display = 'none';
+  out.sameHeight = article.getBoundingClientRect().height === a.height;
+  badge.style.display = '';
+  return out;
+});
+console.log('  ', JSON.stringify(float));
+check(float.position === 'absolute' && float.inside, '嘘松度が投稿の中に重なって出る');
+check(/0\.6\)$/.test(float.background), '嘘松度の背景が半透明');
+check(float.through, '嘘松度の下にある物を押せる');
+check(float.sameHeight, '嘘松度を出しても投稿の高さが変わらない');
+check(float.single, '嘘松度は1つの投稿に1枚だけ');
 for (const r of rows) console.log(`   ${r.handle}\t${r.score}\t${r.hidden ? '隠した' : '出した'}`);
 check(only(rows, 'uso').every((r) => r.hidden && r.by === 'usomatsu' && !r.textVisible), '作り話っぽい例は全部隠れて本文も見えない');
 check(only(rows, 'normal').every((r) => !r.hidden && r.textVisible), 'ふつうの投稿は1件も隠れない');
