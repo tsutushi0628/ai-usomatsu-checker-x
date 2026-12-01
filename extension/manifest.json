@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "嘘松フィルター（試作）",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "X のタイムラインで、作り話っぽい体験談・続きを読ませる話・盛った体験談・会話を台詞のまま並べた投稿を Jev で判定して隠します。続きや補足をリプで読ませる投稿も隠します。投稿者のミュートもできます。",
   "permissions": ["storage"],
   "host_permissions": ["https://x.com/*", "https://twitter.com/*", "https://api.typesafe.ai/*"],
