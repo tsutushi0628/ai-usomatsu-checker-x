@@ -84,3 +84,18 @@ article:has(> .usof-score) {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* 隠す確率以上。「表示する」で出した投稿では押せて、押すとまた隠す */
+.usof-score.usof-over {
+  background: rgb(220 38 38 / 0.9);
+}
+
+button.usof-score {
+  border: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+button.usof-score:hover {
+  background: rgb(185 28 28);
+}

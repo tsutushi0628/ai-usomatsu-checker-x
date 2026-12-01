@@ -170,6 +170,17 @@ check((await byId(page, target.id).locator('.usof-placeholder button', { hasText
 await byId(page, target.id).locator('.usof-placeholder button', { hasText: '表示する' }).click();
 check(await byId(page, target.id).evaluate((a) => !a.classList.contains('usof-hidden') && a.querySelector('[data-testid="tweetText"]').offsetParent !== null), '「表示する」で本文が出る');
 check((await page.evaluate(() => window.__opened ?? null)) === null, '「表示する」を押しても投稿が開かない');
+const rehide = await byId(page, target.id).evaluate((a) => {
+  const label = a.querySelector(':scope > button.usof-score');
+  return label && { text: label.textContent, background: getComputedStyle(label).backgroundColor };
+});
+check(rehide && /^嘘松度 \d+%$/.test(rehide.text), `「表示する」で出した投稿に、嘘松度のラベルが出る（${rehide?.text}）`);
+check(rehide && /^rgba?\(220, 38, 38/.test(rehide.background), `隠す確率以上のラベルは赤い（${rehide?.background}）`);
+await byId(page, target.id).locator(':scope > button.usof-score').click();
+check(await byId(page, target.id).evaluate((a) => a.classList.contains('usof-hidden') && !!a.querySelector(':scope > .usof-placeholder') && !a.querySelector(':scope > button.usof-score')), '赤いラベルを押すと、また隠れる');
+check((await page.evaluate(() => window.__opened ?? null)) === null, '赤いラベルを押しても投稿が開かない');
+await byId(page, target.id).locator('.usof-placeholder button', { hasText: '表示する' }).click();
+check(await byId(page, target.id).evaluate((a) => !a.classList.contains('usof-hidden') && !!a.querySelector(':scope > button.usof-score')), 'また隠した投稿も「表示する」で出て、赤いラベルが戻る');
 await page.close();
 
 // 1a. リプ誘導、途中で切れた一覧、折り畳み、絵文字画像の本文

@@ -78,6 +78,36 @@
     article.querySelectorAll(':scope > .usof-placeholder, :scope > .usof-score').forEach((el) => el.remove());
   }
 
+  // 覆いだけを外す。判定の結果（data-usof-p など）は残し、嘘松度のラベルを出すのに使う
+  function unhide(article) {
+    article.classList.remove('usof-hidden', 'usof-removed');
+    delete article.dataset.usofHiddenBy;
+    delete article.dataset.usofMode;
+    article.querySelectorAll(':scope > .usof-placeholder').forEach((el) => el.remove());
+  }
+
+  // 嘘松度のラベル。隠す確率以上の投稿を「表示する」で出したときは、赤いラベルを出し、押すとまた隠す
+  function renderScore(article, post, p) {
+    article.querySelectorAll(':scope > .usof-score').forEach((el) => el.remove()); // 判定が重なっても1枚だけ出す
+    const over = p >= S.hideThreshold;
+    const rehide = over && revealed.has(post.id);
+    if (!S.showScore && !rehide) return;
+    const label = document.createElement(rehide ? 'button' : 'span');
+    label.className = over ? 'usof-score usof-over' : 'usof-score';
+    label.textContent = `嘘松度 ${Math.round(p * 100)}%`;
+    if (rehide) {
+      label.type = 'button';
+      label.title = 'もう一度隠す';
+      label.addEventListener('click', (e) => {
+        stop(e);
+        revealed.delete(post.id);
+        hide(article, post, 'usomatsu', p);
+        renderScore(article, post, p); // 赤いボタンを外し、嘘松度を出す設定なら押せないラベルに戻す
+      });
+    }
+    article.append(label);
+  }
+
   function waitFor(find, timeout = 3000) {
     return new Promise((resolve) => {
       const t0 = Date.now();
@@ -171,7 +201,8 @@
     show.addEventListener('click', (e) => {
       stop(e);
       revealed.add(post.id);
-      reset(article);
+      unhide(article);
+      if (article.dataset.usofP) renderScore(article, post, Number(article.dataset.usofP));
     });
     actions.append(show);
     if (S.muteButton) actions.append(muteButton(article, post));
@@ -203,11 +234,12 @@
       reset(article);
       article.dataset.usofId = post.id;
       article.dataset.usofFull = String(post.full);
-      if (!revealed.has(post.id) && post.text) judge(article, post, post.full);
+      // 「表示する」で出した投稿も、嘘松度のラベルを出すために聞く（結果は background が覚えている）
+      if (post.text) judge(article, post, post.full);
     } else if (article.dataset.usofFull !== String(post.full)) {
       // 「さらに表示」を開いた・引用が後から出た投稿は、全文かどうかが変わるので聞き直す
       article.dataset.usofFull = String(post.full);
-      if (!article.dataset.usofHiddenBy && !revealed.has(post.id) && post.text) {
+      if (!article.dataset.usofHiddenBy && post.text) {
         judge(article, post, post.full);
       }
     }
@@ -224,14 +256,8 @@
     article.dataset.usofP = String(p);
     article.dataset.usofUsomatsu = String(usomatsu);
 
-    if (S.showScore) {
-      article.querySelectorAll(':scope > .usof-score').forEach((el) => el.remove()); // 判定が重なっても1枚だけ出す
-      const badge = document.createElement('span');
-      badge.className = 'usof-score';
-      badge.textContent = `嘘松度 ${Math.round(p * 100)}%`;
-      article.append(badge);
-    }
-    if (p < S.hideThreshold) return;
+    renderScore(article, post, p);
+    if (p < S.hideThreshold || revealed.has(post.id)) return;
     if (S.autoMute && usomatsu >= S.muteThreshold) await muteUser(article, post.handle);
     if (article.dataset.usofId === post.id && !revealed.has(post.id)) hide(article, post, 'usomatsu', p);
   }
