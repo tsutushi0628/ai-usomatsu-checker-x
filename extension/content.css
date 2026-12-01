@@ -1,31 +1,61 @@
-article.usof-hidden > :not(.usof-placeholder),
-article.usof-removed {
+/* 隠し方は data 属性で決める（X が class を付け替えても外れない） */
+article[data-usof-mode="remove"] {
   display: none !important;
 }
 
+/* 投稿の形はそのまま残し、上から半透明のグレーとぼかしで覆う（X のセンシティブな画像の警告と同じ形） */
+article[data-usof-hidden-by]:not([data-usof-mode="remove"]) {
+  position: relative;
+  min-height: 132px;
+}
+
+article[data-usof-hidden-by] video {
+  visibility: hidden;
+}
+
 .usof-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  font: 14px/1.5 system-ui, sans-serif;
-  color: rgb(113, 118, 123);
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgb(15 20 25 / 0.6);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  color: rgb(255, 255, 255);
+  font: 15px/1.5 system-ui, sans-serif;
+  text-align: center;
   cursor: default;
 }
 
 .usof-placeholder span {
-  flex: 1 1 auto;
+  font-weight: 700;
+}
+
+.usof-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .usof-placeholder button {
-  padding: 4px 12px;
-  border: 1px solid rgb(83, 100, 113);
+  padding: 6px 16px;
+  border: 1px solid rgb(255 255 255 / 0.7);
   border-radius: 999px;
-  background: transparent;
+  background: rgb(255 255 255 / 0.12);
   color: inherit;
   font: inherit;
+  font-weight: 700;
   cursor: pointer;
+}
+
+.usof-placeholder button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.24);
 }
 
 .usof-placeholder button:disabled {
@@ -37,7 +67,7 @@ article:has(> .usof-score) {
   position: relative;
 }
 
-/* 投稿の右上に重ねる。下にある投稿のボタンは、そのまま押せる */
+/* 投稿の右上に重ねる。下にある投稿のボタンは、そのまま押せる。隠した投稿では覆いの下に入る */
 .usof-score {
   position: absolute;
   top: 8px;

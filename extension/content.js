@@ -70,6 +70,7 @@
   function reset(article) {
     article.classList.remove('usof-hidden', 'usof-removed');
     delete article.dataset.usofHiddenBy;
+    delete article.dataset.usofMode;
     delete article.dataset.usofScore;
     delete article.dataset.usofP;
     delete article.dataset.usofUsomatsu;
@@ -139,8 +140,17 @@
   // reason: usomatsu＝作り話っぽい / video＝動画つき / unverified＝バッジなし
   function hide(article, post, reason, p) {
     if (article.dataset.usofHiddenBy) return; // もう隠してある
+    // 見た目は data 属性で決める。X が描き直して class を付け替えても、覆いは外れない
     article.dataset.usofHiddenBy = reason;
+    article.dataset.usofMode = S.hideMode;
     article.querySelectorAll('video').forEach((v) => v.pause());
+    if (!article.dataset.usofPauseHook) {
+      // 覆いの下で X が動画を自動再生したら止める。play は泡立たないので capture で受ける
+      article.dataset.usofPauseHook = '1';
+      article.addEventListener('play', (e) => {
+        if (article.dataset.usofHiddenBy && e.target instanceof HTMLMediaElement) e.target.pause();
+      }, true);
+    }
     if (S.hideMode === 'remove') {
       article.classList.add('usof-removed');
       return;
@@ -148,6 +158,8 @@
     const box = document.createElement('div');
     box.className = 'usof-placeholder';
     box.addEventListener('click', stop);
+    const actions = document.createElement('div');
+    actions.className = 'usof-actions';
     const msg = document.createElement('span');
     msg.textContent = {
       usomatsu: `嘘松・リプ誘導っぽい投稿を隠しました（@${post.handle}・${Math.round(p * 100)}%）`,
@@ -161,8 +173,9 @@
       revealed.add(post.id);
       reset(article);
     });
-    box.append(msg, show);
-    if (S.muteButton) box.append(muteButton(article, post));
+    actions.append(show);
+    if (S.muteButton) actions.append(muteButton(article, post));
+    box.append(msg, actions);
     article.append(box);
     article.classList.add('usof-hidden');
   }

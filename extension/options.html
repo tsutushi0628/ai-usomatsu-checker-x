@@ -21,7 +21,7 @@
     <label>隠す確率 <input id="hideThreshold" type="number" min="0" max="1" step="0.05"></label>
     <fieldset>
       <legend>隠し方</legend>
-      <label><input type="radio" name="hideMode" value="placeholder"> 「隠しました」の帯に差し替える（表示・ミュートのボタンつき）</label>
+      <label><input type="radio" name="hideMode" value="placeholder"> ぼかしで覆う（表示・ミュートのボタンつき）</label>
       <label><input type="radio" name="hideMode" value="remove"> 跡を残さず消す</label>
     </fieldset>
     <label><input id="showScore" type="checkbox"> すべての投稿に嘘松度を出す（隠す確率を決める目安用）</label>
@@ -29,7 +29,7 @@
 
   <section>
     <h2>ミュート</h2>
-    <label><input id="muteButton" type="checkbox"> 隠した投稿の帯に、ミュートのボタンを出す</label>
+    <label><input id="muteButton" type="checkbox"> 隠した投稿の覆いに、ミュートのボタンを出す</label>
     <label><input id="autoMute" type="checkbox"> 確率が高い投稿は、投稿者を自動でミュートする</label>
     <label>自動ミュートする確率 <input id="muteThreshold" type="number" min="0" max="1" step="0.05"></label>
     <p class="note">ミュートは X の「…」メニューの「ミュート」を拡張が押します。解除は X の設定の「ミュートしているアカウント」から行います。</p>

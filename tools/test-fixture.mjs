@@ -63,7 +63,11 @@ async function run(settings, settle = 3000, extra = []) {
   return page;
 }
 
-const snapshot = (page) =>
+const snapshot = async (page) => {
+  await page.evaluate(coverJs);
+  return snapshot0(page);
+};
+const snapshot0 = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('article')].map((a) => ({
       id: a.dataset.usofId,
@@ -77,9 +81,27 @@ const snapshot = (page) =>
       by: a.dataset.usofHiddenBy ?? null,
       band: a.querySelector('.usof-placeholder span')?.textContent ?? null,
       muteButton: [...a.querySelectorAll('.usof-placeholder button')].some((b) => b.textContent.includes('ミュート')),
-      textVisible: !a.querySelector('[data-testid="tweetText"]') || a.querySelector('[data-testid="tweetText"]').offsetParent !== null,
+      textVisible: window.readable(a),
+      covered: window.covered(a),
     })),
   );
+
+// 覆いが投稿の枠いっぱいに重なり、ぼかしが効いているか
+const coverJs = `
+  window.covered = (a) => {
+    const ov = a.querySelector(':scope > .usof-placeholder');
+    if (!ov) return false;
+    const o = ov.getBoundingClientRect();
+    const r = a.getBoundingClientRect();
+    const css = getComputedStyle(ov);
+    return o.width > 0 && Math.abs(o.left - r.left) < 1 && Math.abs(o.right - r.right) < 1 && Math.abs(o.top - r.top) < 1 && Math.abs(o.bottom - r.bottom) < 1 && css.backdropFilter.includes("blur(") && css.position === 'absolute';
+  };
+  window.readable = (a) => {
+    const t = a.querySelector('[data-testid="tweetText"]');
+    if (!t) return true;
+    if (t.offsetParent === null) return false;
+    return !window.covered(a);
+  };`;
 const only = (rows, prefix) => rows.filter((r) => r.handle.startsWith(prefix));
 const byId = (page, id) => page.locator(`article[data-usof-id="${id}"]`);
 
@@ -114,6 +136,18 @@ check(float.sameHeight, '嘘松度を出しても投稿の高さが変わらな�
 check(float.single, '嘘松度は1つの投稿に1枚だけ');
 for (const r of rows) console.log(`   ${r.handle}\t${r.score}\t${r.hidden ? '隠した' : '出した'}`);
 check(only(rows, 'uso').every((r) => r.hidden && r.by === 'usomatsu' && !r.textVisible), '作り話っぽい例は全部隠れて本文も見えない');
+check(only(rows, 'uso').every((r) => r.covered), '隠した投稿は、投稿の枠いっぱいをぼかしの覆いで隠す');
+const keep = await page.evaluate(() => {
+  const list = [...document.querySelectorAll('article[data-usof-hidden-by="usomatsu"]')];
+  const a = list[list.length - 1];
+  const h = a.getBoundingClientRect().height;
+  a.className = 'rerendered'; // X が描き直して class を付け替えたときの再現
+  return { id: a.dataset.usofId, h };
+});
+await page.waitForTimeout(300);
+const kept = await byId(page, keep.id).evaluate((a) => ({ covered: window.covered(a), readable: window.readable(a), h: a.getBoundingClientRect().height }));
+console.log('  ', JSON.stringify({ keep, kept }));
+check(kept.covered && !kept.readable && kept.h === keep.h, 'X が class を付け替えても、覆いが外れず投稿の高さも変わらない');
 const kaiwaRow = only(rows, 'kaiwa')[0];
 check(kaiwaRow?.hidden && kaiwaRow.by === 'usomatsu' && kaiwaRow.band?.startsWith('嘘松・リプ誘導っぽい投稿を隠しました'), '会話形式の例は新しい帯で隠れる');
 check(kaiwaRow?.p >= DEFAULTS.muteThreshold && kaiwaRow?.usomatsu < DEFAULTS.muteThreshold, '会話形式の例は統合確率が0.85以上、嘘松確率が0.85未満');
