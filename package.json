@@ -1,10 +1,11 @@
 {
   "name": "ai-usomatsu-checker-x",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "probe": "node tools/probe-jev.mjs tools/samples.json",
-    "test": "node tools/test-fixture.mjs"
+    "test": "node tools/test-fixture.mjs",
+    "test:stub": "node tools/test-stub.mjs"
   }
 }

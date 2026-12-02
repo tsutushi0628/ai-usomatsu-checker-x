@@ -19,6 +19,28 @@
 
   const STATUS_RE = /^\/([^/]+)\/status\/(\d+)/;
 
+  // 隠した理由として覆いに出す、質問ごとの呼び名（question.js の質問と同じ並び）
+  const REASONS = {
+    usomatsu: '作り話っぽい体験談',
+    teaser: '続きを読ませる話',
+    anecdote: '盛った体験談',
+    dialogue: '会話を台詞のまま並べた投稿',
+    lure: '続きや補足をリプで読ませる投稿',
+    unfinished: '途中で止めて残りを書いていない投稿',
+  };
+
+  // 隠す確率以上になった質問を、確率の高い順に「呼び名 ○%」で並べる
+  function reasonsOf(article) {
+    let scores = {};
+    try {
+      scores = JSON.parse(article.dataset.usofScores || '{}');
+    } catch {}
+    return Object.entries(scores)
+      .filter(([id, v]) => id in REASONS && v >= S.hideThreshold)
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, v]) => `${REASONS[id]} ${Math.round(v * 100)}%`);
+  }
+
   function textOf(node) {
     if (node.nodeType === Node.TEXT_NODE) {
       return node.data;
@@ -69,11 +91,13 @@
 
   function reset(article) {
     article.classList.remove('usof-hidden', 'usof-removed');
+    article.style.removeProperty('--usof-min');
     delete article.dataset.usofHiddenBy;
     delete article.dataset.usofMode;
     delete article.dataset.usofScore;
     delete article.dataset.usofP;
     delete article.dataset.usofUsomatsu;
+    delete article.dataset.usofScores;
     delete article.dataset.usofFull;
     article.querySelectorAll(':scope > .usof-placeholder, :scope > .usof-score').forEach((el) => el.remove());
   }
@@ -81,6 +105,7 @@
   // 覆いだけを外す。判定の結果（data-usof-p など）は残し、嘘松度のラベルを出すのに使う
   function unhide(article) {
     article.classList.remove('usof-hidden', 'usof-removed');
+    article.style.removeProperty('--usof-min');
     delete article.dataset.usofHiddenBy;
     delete article.dataset.usofMode;
     article.querySelectorAll(':scope > .usof-placeholder').forEach((el) => el.remove());
@@ -196,6 +221,19 @@
       video: `動画つきの投稿を隠しました（@${post.handle}）`,
       unverified: `バッジのないアカウントの投稿を隠しました（@${post.handle}）`,
     }[reason];
+    box.append(msg);
+    const reasons = reason === 'usomatsu' ? reasonsOf(article) : [];
+    if (reasons.length) {
+      const why = document.createElement('ul');
+      why.className = 'usof-reasons';
+      why.setAttribute('aria-label', '隠した理由');
+      for (const r of reasons) {
+        const li = document.createElement('li');
+        li.textContent = r;
+        why.append(li);
+      }
+      box.append(why);
+    }
     const show = document.createElement('button');
     show.textContent = '表示する';
     show.addEventListener('click', (e) => {
@@ -206,9 +244,11 @@
     });
     actions.append(show);
     if (S.muteButton) actions.append(muteButton(article, post));
-    box.append(msg, actions);
+    box.append(actions);
     article.append(box);
     article.classList.add('usof-hidden');
+    // 理由が多いと、短い投稿の高さに覆いの中身が収まらない。中身の高さまで投稿を伸ばす
+    article.style.setProperty('--usof-min', `${box.scrollHeight}px`);
   }
 
   function muteButton(article, post) {
@@ -255,6 +295,7 @@
     article.dataset.usofScore = p.toFixed(2);
     article.dataset.usofP = String(p);
     article.dataset.usofUsomatsu = String(usomatsu);
+    article.dataset.usofScores = JSON.stringify(res.scores ?? {});
 
     renderScore(article, post, p);
     if (p < S.hideThreshold || revealed.has(post.id)) return;

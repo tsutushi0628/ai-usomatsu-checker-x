@@ -53,9 +53,11 @@ const UNFINISHED = {
 
 export const questionsFor = (full) => (full ? { ...QUESTIONS, unfinished: UNFINISHED } : QUESTIONS);
 
-// 隠す確率と、自動ミュートに使う確率を返す
+// 隠す確率、自動ミュートに使う確率、質問ごとの確率（隠した理由を出すのに使う）を返す
 export function readAnswers(answers, full) {
-  const values = Object.keys(questionsFor(full)).map((id) => answers?.[id]?.noul);
+  const ids = Object.keys(questionsFor(full));
+  const values = ids.map((id) => answers?.[id]?.noul);
   if (!values.every(Number.isFinite)) throw new Error('Jev の返事に確率がない');
-  return { p: Math.max(...values), usomatsu: answers.usomatsu.noul };
+  const scores = Object.fromEntries(ids.map((id, i) => [id, values[i]]));
+  return { p: Math.max(...values), usomatsu: answers.usomatsu.noul, scores };
 }
