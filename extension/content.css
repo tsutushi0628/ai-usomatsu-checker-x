@@ -3,6 +3,11 @@ article[data-usof-mode="remove"] {
   display: none !important;
 }
 
+[data-usof-mutual],
+[data-usof-mutual] * {
+  color: rgb(244, 33, 46) !important;
+}
+
 /* 投稿の形はそのまま残し、上から半透明のグレーとぼかしで覆う（X のセンシティブな画像の警告と同じ形） */
 article[data-usof-hidden-by]:not([data-usof-mode="remove"]) {
   position: relative;

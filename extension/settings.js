@@ -10,4 +10,6 @@ export const DEFAULTS = {
   hideVideo: false, // 動画（GIF を含む）つきの投稿を隠す
   hideUnverified: false, // 認証バッジのないアカウントの投稿を隠す
   showScore: false,
+  keepFollowing: true,
+  markMutual: true,
 };

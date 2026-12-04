@@ -11,9 +11,12 @@
     hideVideo: false,
     hideUnverified: false,
     showScore: false,
+    keepFollowing: true,
+    markMutual: true,
   };
   let S = { ...DEFAULTS };
   let moreSeen = false;
+  const relations = new Map();
   const revealed = new Set(); // 「表示する」を押した投稿ID
   const muted = new Set(); // このタブでミュートした投稿者
 
@@ -63,9 +66,32 @@
       .map((el) => textOf(el).trim())
       .filter(Boolean)
       .join('\n');
+    const ownText = textElements
+      .filter((el) => {
+        const quote = el.closest('[role="link"]'); // 引用された投稿の枠。article の外の role="link" は見ない
+        return !quote || !article.contains(quote);
+      })
+      .map((el) => textOf(el).trim())
+      .filter(Boolean)
+      .join('\n');
     const full =
       moreSeen && textElements.length === 1 && !article.querySelector('[data-testid="tweet-text-show-more-link"]');
-    return { handle: m[1], id: m[2], text, full };
+    return { handle: m[1], id: m[2], text, ownText, full };
+  }
+
+  function isFollowing(post) {
+    const relation = relations.get(post.handle.toLowerCase());
+    return S.keepFollowing && relation?.following === true;
+  }
+
+  function updateMutualMarker(article, post) {
+    article.querySelectorAll('[data-usof-mutual]').forEach((element) => element.removeAttribute('data-usof-mutual'));
+    const name = article.querySelector('[data-testid="User-Name"]');
+    const link = name?.querySelector('a');
+    const relation = relations.get(post.handle.toLowerCase());
+    if (S.markMutual && relation?.following === true && relation.followedBy === true && link) {
+      link.setAttribute('data-usof-mutual', '');
+    }
   }
 
   function send(msg) {
@@ -269,19 +295,29 @@
   // スクロールのたびに全投稿に呼ばれる。動画は後から読み込まれるので、毎回見る
   function handle(article) {
     const post = readPost(article);
-    if (!post) return;
+    if (!post || !S.enabled) return;
+    updateMutualMarker(article, post);
+    const following = isFollowing(post);
+    if (article.dataset.usofId === post.id && article.dataset.usofFollowing === 'true' && !following) {
+      delete article.dataset.usofId;
+    }
+    article.dataset.usofFollowing = String(following);
     if (article.dataset.usofId !== post.id) {
       reset(article);
       article.dataset.usofId = post.id;
       article.dataset.usofFull = String(post.full);
       // 「表示する」で出した投稿も、嘘松度のラベルを出すために聞く（結果は background が覚えている）
-      if (post.text) judge(article, post, post.full);
+      if (post.text && post.ownText && !following) judge(article, post, post.full);
     } else if (article.dataset.usofFull !== String(post.full)) {
       // 「さらに表示」を開いた・引用が後から出た投稿は、全文かどうかが変わるので聞き直す
       article.dataset.usofFull = String(post.full);
-      if (!article.dataset.usofHiddenBy && post.text) {
+      if (!article.dataset.usofHiddenBy && post.text && post.ownText && !following) {
         judge(article, post, post.full);
       }
+    }
+    if (following) {
+      unhide(article);
+      return;
     }
     if (revealed.has(post.id)) return;
     if (S.hideVideo && hasVideo(article)) hide(article, post, 'video');
@@ -291,6 +327,10 @@
   async function judge(article, post, full) {
     const res = await send({ type: 'judge', id: post.id, text: post.text, full });
     if (!res?.ok || article.dataset.usofId !== post.id || article.dataset.usofFull !== String(full)) return;
+    if (isFollowing(post)) {
+      unhide(article);
+      return;
+    }
     const { p, usomatsu } = res;
     article.dataset.usofScore = p.toFixed(2);
     article.dataset.usofP = String(p);
@@ -299,9 +339,48 @@
 
     renderScore(article, post, p);
     if (p < S.hideThreshold || revealed.has(post.id)) return;
-    if (S.autoMute && usomatsu >= S.muteThreshold) await muteUser(article, post.handle);
+    if (S.autoMute && usomatsu >= S.muteThreshold) {
+      if (isFollowing(post)) {
+        unhide(article);
+        return;
+      }
+      await muteUser(article, post.handle);
+    }
+    if (isFollowing(post)) {
+      unhide(article);
+      return;
+    }
     if (article.dataset.usofId === post.id && !revealed.has(post.id)) hide(article, post, 'usomatsu', p);
   }
+
+  window.addEventListener('message', (event) => {
+    try {
+      if (event.source !== window || event.data?.source !== 'usof-rel' || !Array.isArray(event.data.users)) return;
+      const handles = new Set();
+      for (const user of event.data.users) {
+        if (!user || typeof user.handle !== 'string') continue;
+        const handle = user.handle.toLowerCase();
+        if (!handle) continue;
+        let relation = {};
+        const existing = relations.get(handle);
+        if (existing) {
+          relation = { ...existing };
+        }
+        if (typeof user.following === 'boolean') {
+          relation.following = user.following;
+        }
+        if (typeof user.followedBy === 'boolean') {
+          relation.followedBy = user.followedBy;
+        }
+        relations.set(handle, relation);
+        handles.add(handle);
+      }
+      document.querySelectorAll('article[data-testid="tweet"]').forEach((article) => {
+        const post = readPost(article);
+        if (post && handles.has(post.handle.toLowerCase())) handle(article);
+      });
+    } catch {}
+  });
 
   function scan() {
     if (!S.enabled) return;
@@ -337,4 +416,7 @@
     S = { ...DEFAULTS, ...v };
     scan();
   });
+  try {
+    window.postMessage({ source: 'usof-rel-ask' }, location.origin);
+  } catch {}
 })();

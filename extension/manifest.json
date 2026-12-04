@@ -1,12 +1,18 @@
 {
   "manifest_version": 3,
   "name": "嘘松フィルター（試作）",
-  "version": "0.4.0",
-  "description": "X のタイムラインで、作り話っぽい体験談・続きを読ませる話・盛った体験談・会話を台詞のまま並べた投稿を Jev で判定して隠します。続きや補足をリプで読ませる投稿も隠します。投稿者のミュートもできます。",
+  "version": "0.5.0",
+  "description": "X のタイムラインで、作り話っぽい体験談・続きを読ませる話・盛った体験談・会話を台詞のまま並べた投稿を Jev で判定して隠します。続きや補足をリプで読ませる投稿も隠します。フォローしている人の投稿は隠さず、相互フォローの人の名前は赤で出します。投稿者のミュートもできます。",
   "permissions": ["storage"],
   "host_permissions": ["https://x.com/*", "https://twitter.com/*", "https://api.typesafe.ai/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["relations.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
       "js": ["content.js"],
