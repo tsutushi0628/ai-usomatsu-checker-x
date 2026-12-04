@@ -3,8 +3,9 @@ article[data-usof-mode="remove"] {
   display: none !important;
 }
 
+/* 相互フォローの人の表示名を赤くする。認証バッジ（svg）の色は変えない */
 [data-usof-mutual],
-[data-usof-mutual] * {
+[data-usof-mutual] :not(svg, svg *) {
   color: rgb(244, 33, 46) !important;
 }
 

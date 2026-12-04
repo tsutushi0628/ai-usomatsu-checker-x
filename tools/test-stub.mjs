@@ -179,6 +179,9 @@ await relationPage.close();
 const keepOffPage = await open({ keepFollowing: false, autoMute: true, hideVideo: true, hideUnverified: true }, { extraPosts: [relationPosts[0]] });
 await art(keepOffPage, '4').waitFor({ state: 'attached' });
 await keepOffPage.waitForFunction(() => window.__judged.some((message) => message.id === '4'));
+// 自動ミュートの間は覆いの class を一時的に外すので、ミュートが済んでから見る
+await keepOffPage.waitForFunction(() => window.__muted.includes('Following') && !document.querySelector('[role="menu"]'), null, { timeout: 10000 }).catch(() => {});
+await keepOffPage.waitForTimeout(300);
 check(await art(keepOffPage, '4').evaluate((article) => article.classList.contains('usof-hidden')), 'keepFollowing をオフにするとフォロー中でも判定して隠れる');
 await keepOffPage.close();
 
